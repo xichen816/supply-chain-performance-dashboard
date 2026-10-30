@@ -21,8 +21,8 @@ SELECT DISTINCT ON (order_item_id)
     late_delivery_risk,
     days_for_shipping_real,
     days_for_shipment_scheduled,
-    TO_TIMESTAMP(order_date_dateorders, 'MM/DD/YYYY HH24:MI')    AS order_date,
-    TO_TIMESTAMP(shipping_date_dateorders, 'MM/DD/YYYY HH24:MI') AS shipping_date
+    TO_TIMESTAMP(order_date_dateorders, 'MM/DD/YYYY HH24:MI')::timestamp    AS order_date,
+    TO_TIMESTAMP(shipping_date_dateorders, 'MM/DD/YYYY HH24:MI')::timestamp AS shipping_date
 FROM raw_orders
 WHERE order_date_dateorders IS NOT NULL
   AND sales IS NOT NULL

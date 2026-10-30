@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS fact_orders;
 DROP TABLE IF EXISTS dim_customer;
 CREATE TABLE dim_customer AS
 SELECT DISTINCT customer_id, customer_segment
@@ -15,8 +16,8 @@ SELECT
     EXTRACT(YEAR FROM d)::int    AS year,
     EXTRACT(QUARTER FROM d)::int AS quarter,
     EXTRACT(MONTH FROM d)::int   AS month,
-    TO_CHAR(d, 'Month')          AS month_name,
-    TO_CHAR(d, 'Day')            AS weekday_name
+    TRIM(TO_CHAR(d, 'Month'))          AS month_name,
+    TRIM(TO_CHAR(d, 'Day'))            AS weekday_name
 FROM generate_series(
     (SELECT MIN(order_date)::date FROM clean_orders),
     (SELECT MAX(shipping_date)::date FROM clean_orders),
