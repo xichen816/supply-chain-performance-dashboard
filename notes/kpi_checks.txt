@@ -19,7 +19,7 @@ SELECT
 FROM fact_orders;
  order_lines |    total_sales     |    total_profit    |    profit_margin    | delivered_lines | late_lines | late_pct_delivered | avg_actual_days | avg_sched_days 
 -------------+--------------------+--------------------+---------------------+-----------------+------------+--------------------+-----------------+----------------
-      180519 | 36784735.013382256 | 3966902.9740502466 | 0.10784100993542813 |          172765 |      98977 |               57.3 |            3.50 |           2.93
+      180519 | 36784735.013382256 | 3966902.9740502536 | 0.10784100993542832 |          172765 |      98977 |               57.3 |            3.50 |           2.93
 (1 row)
 
 -- 2. How the late flag relates to delivery status and actual days
@@ -90,4 +90,180 @@ ORDER BY 3 DESC;
  Same Day       |      9293 |     47.9
  Standard Class |    103153 |     39.8
 (4 rows)
+
+-- 5. Promised vs actual days by shipping mode (delivered lines only)
+SELECT shipping_mode,
+       ROUND(AVG(days_for_shipment_scheduled) FILTER (WHERE delivery_status <> 'Shipping canceled'), 2) AS avg_sched_days,
+       ROUND(AVG(days_for_shipping_real) FILTER (WHERE delivery_status <> 'Shipping canceled'), 2) AS avg_actual_days,
+       COUNT(*) FILTER (WHERE late_delivery_risk = 1) AS late_lines,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE late_delivery_risk = 1)
+             / SUM(COUNT(*) FILTER (WHERE late_delivery_risk = 1)) OVER (), 1) AS pct_of_all_late
+FROM fact_orders
+GROUP BY 1
+ORDER BY 2;
+ shipping_mode  | avg_sched_days | avg_actual_days | late_lines | pct_of_all_late 
+----------------+----------------+-----------------+------------+-----------------
+ Same Day       |           0.00 |            0.48 |       4454 |             4.5
+ First Class    |           1.00 |            2.00 |      26513 |            26.8
+ Second Class   |           2.00 |            3.99 |      26987 |            27.3
+ Standard Class |           4.00 |            3.99 |      41023 |            41.4
+(4 rows)
+
+-- 6. Profit margin by category
+SELECT p.category_name,
+       COUNT(*) AS order_lines,
+       ROUND((100.0 * SUM(f.order_profit_per_order) / SUM(f.sales))::numeric, 1) AS margin_pct
+FROM fact_orders f
+JOIN dim_product p USING (category_id)
+GROUP BY 1
+ORDER BY 3 DESC;
+    category_name     | order_lines | margin_pct 
+----------------------+-------------+------------
+ Golf Bags & Carts    |          61 |       17.5
+ Fitness Accessories  |         309 |       14.8
+ Toys                 |         529 |       14.8
+ Soccer               |         138 |       14.7
+ Women's Clothing     |         650 |       13.6
+ Baseball & Softball  |         632 |       13.6
+ Garden               |         484 |       13.0
+ Tennis & Racquet     |         328 |       12.9
+ Music                |         434 |       12.8
+ CDs                  |         271 |       12.5
+ Baby                 |         207 |       12.5
+ Accessories          |        1780 |       12.5
+ Consumer Electronics |         431 |       12.1
+ Children's Clothing  |         652 |       11.7
+ Men's Golf Clubs     |         283 |       11.7
+ Golf Shoes           |         524 |       11.5
+ Trade-In             |         974 |       11.5
+ Crafts               |         484 |       11.4
+ Girls' Apparel       |        1201 |       11.4
+ Women's Golf Clubs   |         181 |       11.3
+ Cameras              |         592 |       11.3
+ Cleats               |       24551 |       11.2
+ Hockey               |         614 |       11.2
+ Lacrosse             |         343 |       11.1
+ Golf Gloves          |        1070 |       11.1
+ Women's Apparel      |       21035 |       11.1
+ Electronics          |        3156 |       11.0
+ Indoor/Outdoor Games |       19298 |       11.0
+ Fishing              |       17325 |       10.9
+ Golf Balls           |        1475 |       10.8
+ Men's Footwear       |       22246 |       10.8
+ Sporting Goods       |         357 |       10.7
+ Computers            |         442 |       10.5
+ Hunting & Shooting   |         440 |       10.5
+ Cardio Equipment     |       12487 |       10.4
+ Water Sports         |       15540 |       10.4
+ Camping & Hiking     |       13729 |       10.4
+ Boxing & MMA         |         423 |       10.1
+ Golf Apparel         |         441 |       10.0
+ Shop By Sport        |       10984 |        9.9
+ Kids' Golf Clubs     |         384 |        9.2
+ Health and Beauty    |         362 |        8.9
+ Pet Supplies         |         492 |        8.6
+ DVDs                 |         483 |        8.4
+ Video Games          |         838 |        8.2
+ Books                |         405 |        7.0
+ Basketball           |          67 |        6.8
+ Men's Clothing       |         208 |        4.6
+ As Seen on  TV!      |          68 |        3.5
+ Strength Training    |         111 |        0.6
+(50 rows)
+
+-- 7. Profit margin by shipping mode
+SELECT shipping_mode,
+       COUNT(*) AS order_lines,
+       ROUND((100.0 * SUM(order_profit_per_order) / SUM(sales))::numeric, 1) AS margin_pct
+FROM fact_orders
+GROUP BY 1
+ORDER BY 3 DESC;
+ shipping_mode  | order_lines | margin_pct 
+----------------+-------------+------------
+ First Class    |       27814 |       11.3
+ Standard Class |      107752 |       10.8
+ Same Day       |        9737 |       10.5
+ Second Class   |       35216 |       10.5
+(4 rows)
+
+-- 8. Monthly cycle time and late rate (delivered lines only)
+SELECT DATE_TRUNC('month', order_date)::date AS month,
+       COUNT(*) FILTER (WHERE delivery_status <> 'Shipping canceled') AS delivered,
+       ROUND(AVG(days_for_shipping_real) FILTER (WHERE delivery_status <> 'Shipping canceled'), 2) AS avg_actual,
+       ROUND(AVG(days_for_shipment_scheduled) FILTER (WHERE delivery_status <> 'Shipping canceled'), 2) AS avg_sched,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE late_delivery_risk = 1)
+             / NULLIF(COUNT(*) FILTER (WHERE delivery_status <> 'Shipping canceled'), 0), 1) AS late_pct
+FROM fact_orders
+GROUP BY 1
+ORDER BY 1;
+   month    | delivered | avg_actual | avg_sched | late_pct 
+------------+-----------+------------+-----------+----------
+ 2015-01-01 |      5114 |       3.55 |      3.00 |     56.3
+ 2015-02-01 |      4487 |       3.50 |      2.91 |     57.8
+ 2015-03-01 |      5127 |       3.48 |      2.91 |     57.3
+ 2015-04-01 |      4915 |       3.55 |      3.01 |     56.2
+ 2015-05-01 |      5087 |       3.48 |      2.93 |     58.0
+ 2015-06-01 |      4908 |       3.52 |      2.98 |     56.6
+ 2015-07-01 |      5124 |       3.46 |      2.89 |     57.4
+ 2015-08-01 |      5025 |       3.46 |      2.86 |     58.4
+ 2015-09-01 |      4926 |       3.53 |      2.95 |     59.2
+ 2015-10-01 |      5073 |       3.49 |      2.94 |     57.3
+ 2015-11-01 |      5019 |       3.51 |      2.95 |     56.6
+ 2015-12-01 |      5149 |       3.47 |      2.91 |     57.0
+ 2016-01-01 |      5105 |       3.47 |      2.89 |     57.9
+ 2016-02-01 |      4683 |       3.59 |      3.03 |     56.6
+ 2016-03-01 |      5021 |       3.47 |      2.92 |     57.9
+ 2016-04-01 |      4880 |       3.53 |      2.93 |     57.7
+ 2016-05-01 |      5044 |       3.49 |      2.88 |     58.5
+ 2016-06-01 |      4844 |       3.55 |      2.90 |     59.3
+ 2016-07-01 |      4994 |       3.44 |      2.91 |     55.2
+ 2016-08-01 |      5169 |       3.48 |      2.96 |     57.0
+ 2016-09-01 |      4971 |       3.49 |      2.92 |     57.1
+ 2016-10-01 |      5206 |       3.44 |      2.88 |     56.8
+ 2016-11-01 |      4957 |       3.54 |      2.95 |     57.4
+ 2016-12-01 |      5052 |       3.46 |      2.91 |     58.5
+ 2017-01-01 |      5033 |       3.57 |      3.04 |     55.6
+ 2017-02-01 |      4675 |       3.50 |      2.91 |     57.4
+ 2017-03-01 |      5145 |       3.49 |      2.93 |     57.4
+ 2017-04-01 |      4980 |       3.55 |      2.98 |     56.3
+ 2017-05-01 |      5035 |       3.46 |      2.93 |     56.5
+ 2017-06-01 |      4730 |       3.51 |      3.00 |     56.0
+ 2017-07-01 |      5052 |       3.44 |      2.88 |     57.7
+ 2017-08-01 |      5111 |       3.52 |      2.91 |     58.6
+ 2017-09-01 |      4931 |       3.47 |      2.94 |     57.1
+ 2017-10-01 |      2169 |       3.50 |      2.97 |     55.8
+ 2017-11-01 |      1956 |       3.53 |      2.95 |     57.9
+ 2017-12-01 |      2031 |       3.50 |      2.92 |     57.7
+ 2018-01-01 |      2037 |       3.50 |      2.89 |     58.7
+(37 rows)
+
+-- 9. Top 15 categories by volume: share of lines vs share of profit
+SELECT p.category_name,
+       COUNT(*) AS order_lines,
+       ROUND((100.0 * COUNT(*) / SUM(COUNT(*)) OVER ())::numeric, 1) AS pct_of_lines,
+       ROUND((100.0 * SUM(f.order_profit_per_order)
+              / SUM(SUM(f.order_profit_per_order)) OVER ())::numeric, 1) AS pct_of_profit
+FROM fact_orders f
+JOIN dim_product p USING (category_id)
+GROUP BY 1
+ORDER BY 2 DESC
+LIMIT 15;
+    category_name     | order_lines | pct_of_lines | pct_of_profit 
+----------------------+-------------+--------------+---------------
+ Cleats               |       24551 |         13.6 |          12.5
+ Men's Footwear       |       22246 |         12.3 |           7.9
+ Women's Apparel      |       21035 |         11.7 |           8.8
+ Indoor/Outdoor Games |       19298 |         10.7 |           8.0
+ Fishing              |       17325 |          9.6 |          19.1
+ Water Sports         |       15540 |          8.6 |           8.2
+ Camping & Hiking     |       13729 |          7.6 |          10.8
+ Cardio Equipment     |       12487 |          6.9 |           9.7
+ Shop By Sport        |       10984 |          6.1 |           3.3
+ Electronics          |        3156 |          1.7 |           1.0
+ Accessories          |        1780 |          1.0 |           0.4
+ Golf Balls           |        1475 |          0.8 |           0.2
+ Girls' Apparel       |        1201 |          0.7 |           0.4
+ Golf Gloves          |        1070 |          0.6 |           0.3
+ Trade-In             |         974 |          0.5 |           0.2
+(15 rows)
 
